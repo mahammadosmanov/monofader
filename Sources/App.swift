@@ -1,0 +1,110 @@
+import ServiceManagement
+import SwiftUI
+
+@main
+struct MonofaderApp: App {
+    @StateObject private var mixer = Mixer()
+
+    var body: some Scene {
+        MenuBarExtra("monofader", systemImage: "slider.vertical.3") {
+            MixerView(mixer: mixer)
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct MixerView: View {
+    @ObservedObject var mixer: Mixer
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            deviceSection("Output", mixer.output, .output, "speaker.wave.2.fill", "speaker.slash.fill")
+            deviceSection("Input", mixer.input, .input, "mic.fill", "mic.slash.fill")
+            Divider()
+            if mixer.apps.isEmpty {
+                Text("No app is playing audio").foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            } else {
+                VStack(spacing: 10) { ForEach(mixer.apps) { appRow($0) } }
+            }
+            if !mixer.failed.isEmpty {
+                HStack {
+                    Text("Cannot control an app. Allow audio recording in System Settings.")
+                        .font(.caption).foregroundStyle(.red)
+                    Button("Retry") { mixer.retry() }
+                }
+            }
+            Divider()
+            footer
+        }
+        .padding(16)
+        .frame(width: 340)
+    }
+
+    private func deviceSection(_ title: String, _ level: Level, _ direction: Direction, _ icon: String, _ mutedIcon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(title, selection: Binding(get: { level.selected }, set: { mixer.select($0, direction) })) {
+                ForEach(level.devices) { Text($0.name).tag($0.id) }
+            }
+            HStack(spacing: 8) {
+                muteButton(level.muted ? mutedIcon : icon, "Mute \(title.lowercased())") { mixer.toggleMute(direction) }
+                    .disabled(!level.hasMute)
+                if level.hasVolume {
+                    Slider(value: Binding(get: { level.volume }, set: { mixer.setVolume($0, direction) }), in: 0...1)
+                        .accessibilityLabel("\(title) volume")
+                    percent(Double(level.volume))
+                } else {
+                    Text("This device has fixed volume").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private func appRow(_ app: AudioApp) -> some View {
+        let isMuted = mixer.muted.contains(app.id)
+        return HStack(spacing: 8) {
+            Button { mixer.toggleMute(app: app.id) } label: {
+                Image(nsImage: app.icon ?? NSImage())
+                    .resizable().frame(width: 20, height: 20)
+                    .saturation(isMuted ? 0 : 1)
+                    .overlay { if isMuted { Image(systemName: "speaker.slash.fill").foregroundStyle(.primary) } }
+                    .opacity(isMuted ? 0.6 : 1)
+            }
+            .buttonStyle(.plain)
+            .help("\(isMuted ? "Unmute" : "Mute") \(app.name)")
+            .accessibilityLabel("\(isMuted ? "Unmute" : "Mute") \(app.name)")
+            Text(app.name).lineLimit(1).frame(width: 104, alignment: .leading).help(app.name)
+                .foregroundStyle(app.isPlaying ? .primary : .secondary)
+            Slider(value: Binding(get: { mixer.volume(app.id) }, set: { mixer.setVolume($0, app: app.id) }), in: 0...2)
+                .accessibilityLabel("\(app.name) volume")
+                .opacity(isMuted ? 0.4 : 1)
+            percent(mixer.volume(app.id))
+        }
+    }
+
+    private func muteButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).frame(width: 20, height: 20) }
+            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+    }
+
+    private func percent(_ value: Double) -> some View {
+        Text("\(Int((value * 100).rounded()))%")
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .frame(width: 36, alignment: .trailing)
+    }
+
+    private var footer: some View {
+        HStack {
+            Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+                if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+                launchAtLogin = SMAppService.mainApp.status == .enabled
+            }))
+            .toggleStyle(.checkbox)
+            Spacer()
+            Button("Reset") { mixer.reset() }
+            Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        }
+        .controlSize(.small)
+    }
+}

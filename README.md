@@ -1,0 +1,43 @@
+# monofader
+
+A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, no dependencies.
+
+- Select the output and input device, set volume and mute.
+- Set volume (0–200%) and mute for each app that plays audio.
+- Remembers app settings. Optional open at login.
+- Event driven: no polling. An app at 100% is not touched at all.
+
+## Requirements
+
+macOS 14.2 or later (Core Audio process taps). Xcode or the Swift toolchain to build.
+
+## Install
+
+```sh
+git clone https://github.com/mahammadosmanov/monofader
+cd monofader
+make install
+open /Applications/monofader.app
+```
+
+The first time you change an app's volume, macOS asks for permission to record system audio.
+monofader processes audio in memory only.
+
+Without an "Apple Development" certificate the app is signed ad-hoc, and macOS can ask for
+the permission again after each rebuild.
+
+## Limits
+
+- App audio is mixed to stereo while monofader controls it.
+- Boost above 100% clips loud material.
+- Devices without a hardware volume control (some HDMI monitors) show no device slider.
+  App sliders are separate from the device slider.
+- System sounds from background services are not listed.
+
+## Credits
+
+The tap + private aggregate device approach follows [mixbar](https://github.com/lishuangqiang/mixbar) (MIT).
+
+## License
+
+MIT
