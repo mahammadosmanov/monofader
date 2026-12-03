@@ -7,6 +7,7 @@ final class AppTap {
     static let uidPrefix = "io.github.monofader.tap."
 
     let processes: [AudioObjectID]
+    var verified = false
     /// Written by the main thread, read by the audio thread. An aligned 32-bit
     /// store cannot tear, so the render callback needs no lock.
     private let target = UnsafeMutablePointer<Float>.allocate(capacity: 1)

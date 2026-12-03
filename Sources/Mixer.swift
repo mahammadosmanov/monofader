@@ -158,6 +158,7 @@ final class Mixer: ObservableObject {
                 taps[app.id] = nil
             } else if let tap = taps[app.id], tap.processes == app.processes {
                 tap.gain = gain
+                if app.isPlaying && !tap.verified { verify(app.id) }
             } else if !failed.contains(app.id) {
                 taps[app.id] = nil
                 taps[app.id] = AppTap(processes: app.processes, outputID: outputID, outputUID: outputUID, gain: gain)
@@ -169,6 +170,7 @@ final class Mixer: ObservableObject {
     /// One check, not a poll: drop a tap that stays silent so the app is not left muted.
     private func verify(_ id: String) {
         guard let tap = taps[id] else { return }
+        tap.verified = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak tap] in
             guard let self, let tap, self.taps[id] === tap, !tap.hasSignal,
                   self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
