@@ -6,9 +6,10 @@ IDENTITY ?= $(shell security find-identity -v -p codesigning | awk '/Apple Devel
 app:
 	swift build -c release $(ARCHS)
 	rm -rf $(APP)
-	mkdir -p $(APP)/Contents/MacOS
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp "$$(swift build -c release $(ARCHS) --show-bin-path)/monofader" $(APP)/Contents/MacOS/
 	cp Info.plist $(APP)/Contents/
+	cp Resources/monofader.icns $(APP)/Contents/Resources/
 	codesign --force --sign "$(or $(IDENTITY),-)" $(APP)
 
 run: app

@@ -1,5 +1,7 @@
 # monofader
 
+<img src="Resources/icon.png" width="96" alt="monofader icon">
+
 A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, no dependencies.
 
 <img src="docs/screenshot.png" width="340" alt="monofader menu bar panel with device and app volume sliders">
