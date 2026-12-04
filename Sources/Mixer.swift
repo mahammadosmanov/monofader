@@ -30,6 +30,8 @@ final class Mixer: ObservableObject {
 
     private var taps: [String: AppTap] = [:]
     private var tapOutput = ""
+    /// Set once any tap delivers audio. From then on silence means silence, not a missing permission.
+    private var permitted = false
     private var watched: [AudioObjectID: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)]] = [:]
     private var pending = false
     private let defaults = UserDefaults.standard
@@ -171,9 +173,11 @@ final class Mixer: ObservableObject {
     private func verify(_ id: String) {
         guard let tap = taps[id] else { return }
         tap.verified = true
+        permitted = permitted || taps.values.contains { $0.hasSignal }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak tap] in
-            guard let self, let tap, self.taps[id] === tap, !tap.hasSignal,
-                  self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
+            guard let self, let tap, self.taps[id] === tap else { return }
+            if tap.hasSignal { self.permitted = true }
+            guard !self.permitted, self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
             self.taps[id] = nil
             self.failed.insert(id)
         }

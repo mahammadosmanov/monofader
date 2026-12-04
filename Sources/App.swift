@@ -31,6 +31,7 @@ struct MixerView: View {
                 HStack {
                     Text("Cannot control an app. Allow audio recording in System Settings.")
                         .font(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Retry") { mixer.retry() }
                 }
             }
