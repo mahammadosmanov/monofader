@@ -29,7 +29,7 @@ struct MixerView: View {
             }
             if !mixer.failed.isEmpty {
                 HStack {
-                    Text("Cannot control an app. Allow audio recording in System Settings.")
+                    Text("Cannot control \(mixer.apps.filter { mixer.failed.contains($0.id) }.map(\.name).joined(separator: ", ")). Allow audio recording in System Settings.")
                         .font(.caption).foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Retry") { mixer.retry() }
@@ -75,7 +75,7 @@ struct MixerView: View {
             .buttonStyle(.plain)
             .help("\(isMuted ? "Unmute" : "Mute") \(app.name)")
             .accessibilityLabel("\(isMuted ? "Unmute" : "Mute") \(app.name)")
-            Text(app.name).lineLimit(1).frame(width: 104, alignment: .leading).help(app.name)
+            Text(app.name).lineLimit(1).frame(width: 124, alignment: .leading).help(app.name)
                 .foregroundStyle(app.isPlaying ? .primary : .secondary)
             Slider(value: Binding(get: { mixer.volume(app.id) }, set: { mixer.setVolume($0, app: app.id) }), in: 0...2)
                 .accessibilityLabel("\(app.name) volume")
