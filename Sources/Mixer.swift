@@ -31,6 +31,8 @@ final class Mixer: ObservableObject {
     /// App id to output device UID. Absent means: follow the system default.
     @Published private(set) var routes: [String: String]
     private var lastFrontmost: String?
+    /// Cached: the preflight call is too slow (about 2 ms) for every slider tick.
+    private var permission = AudioPermission.status
 
     private var taps: [String: AppTap] = [:]
     private var defaultOutput = ""
@@ -184,7 +186,6 @@ final class Mixer: ObservableObject {
     private func reconcile() {
         guard let standard = output.devices.first(where: { $0.id == output.selected }) else { taps = [:]; return }
         if standard.uid != defaultOutput { failed = []; defaultOutput = standard.uid }
-        let permission = AudioPermission.status
         taps = taps.filter { id, _ in apps.contains { $0.id == id } }
         for app in apps {
             let gain = muted.contains(app.id) ? 0 : Float(volume(app.id))
@@ -294,6 +295,7 @@ final class Mixer: ObservableObject {
             + HAL.ids(HAL.system, HAL.address(kAudioHardwarePropertyProcessObjectList)))
         watched = watched.filter { alive.contains($0.key) }
 
+        permission = AudioPermission.status
         let out = readLevel(.output), inp = readLevel(.input), list = readApps()
         for device in out.devices { watch(device.id, [HAL.address(kAudioDevicePropertyNominalSampleRate)]) }
         if out != output { output = out }
