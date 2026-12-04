@@ -65,6 +65,13 @@ struct Section {
     let b0, b1, b2, a1, a2: Float
     var l1: Float = 0, l2: Float = 0, r1: Float = 0, r2: Float = 0
 
+    mutating func flush() {
+        if abs(l1) < 1e-15 { l1 = 0 }
+        if abs(l2) < 1e-15 { l2 = 0 }
+        if abs(r1) < 1e-15 { r1 = 0 }
+        if abs(r2) < 1e-15 { r2 = 0 }
+    }
+
     @inline(__always)
     mutating func process(_ left: inout Float, _ right: inout Float) {
         let l = b0 * left + l1

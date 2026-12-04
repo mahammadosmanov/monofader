@@ -152,7 +152,16 @@ struct MixerView: View {
             }))
             .toggleStyle(.checkbox)
             Spacer()
-            Button("Reset") { mixer.reset() }
+            Menu {
+                Text("monofader \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                // A submenu, so one stray click cannot erase saved settings.
+                Menu("Reset All App Settings") { Button("Reset Now", role: .destructive) { mixer.reset() } }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More options")
             Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
         .controlSize(.small)

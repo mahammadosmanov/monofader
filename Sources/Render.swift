@@ -95,6 +95,10 @@ func render(_ input: UnsafePointer<AudioBufferList>, _ output: UnsafeMutablePoin
             }
         }
     }
+    // Decaying filter state turns into denormal floats in silence, which are slow on Intel.
+    if let sections {
+        for i in 0..<sectionCount { sections[i].flush() }
+    }
     state.pointee.current = end
     state.pointee.envelope = envelope
 }

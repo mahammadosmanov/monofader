@@ -61,6 +61,13 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(result["b"], AppSettings(volumes: ["speaker": 0.3], route: "speaker"))
     }
 
+    func testTinyFilterStateIsFlushed() {
+        var section = EQ.moreBass.bands[0].section(sampleRate: 48000)
+        (section.l1, section.l2, section.r1, section.r2) = (1e-20, -1e-30, 0.5, 1e-16)
+        section.flush()
+        XCTAssertEqual([section.l1, section.l2, section.r1, section.r2], [0, 0, 0.5, 0])
+    }
+
     func testGainAndMute() {
         XCTAssertEqual(run([(2, [0.4, -0.2])], outputs: [2], gain: 0.5, frames: 1), [[0.2, -0.1]])
         XCTAssertEqual(run([(2, [0.4, -0.2])], outputs: [2], gain: 0, frames: 1), [[0, 0]])
