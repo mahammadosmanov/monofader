@@ -9,6 +9,7 @@ final class AppTap {
     let processes: [AudioObjectID]
     /// Device UID and sample rate this tap was built for.
     let key: String
+    let eq: EQ
     var verified = false
     private let state = UnsafeMutablePointer<RenderState>.allocate(capacity: 1)
     private var tap = AudioObjectID(0)
@@ -27,11 +28,12 @@ final class AppTap {
         "\(uid) \(HAL.get(id, HAL.address(kAudioDevicePropertyNominalSampleRate), Double(0)) ?? 0)"
     }
 
-    init?(processes: [AudioObjectID], outputID: AudioObjectID, outputUID: String, gain: Float) {
+    init?(processes: [AudioObjectID], outputID: AudioObjectID, outputUID: String, gain: Float, eq: EQ) {
+        self.eq = eq
         self.processes = processes
         key = Self.key(outputID, outputUID)
         let rate = HAL.get(outputID, HAL.address(kAudioDevicePropertyNominalSampleRate), Double(0)) ?? 48000
-        state.initialize(to: RenderState(gain: gain, sampleRate: rate))
+        state.initialize(to: RenderState(gain: gain, sampleRate: rate, eq: eq))
 
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
         description.uuid = UUID()
@@ -68,6 +70,7 @@ final class AppTap {
         }
         if aggregate != 0 { AudioHardwareDestroyAggregateDevice(aggregate) }
         if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
+        state.pointee.deallocate()
         state.deallocate()
     }
 }

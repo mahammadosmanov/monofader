@@ -25,11 +25,9 @@ final class Mixer: ObservableObject {
     @Published private(set) var output = Level()
     @Published private(set) var input = Level()
     @Published private(set) var apps: [AudioApp] = []
-    @Published private(set) var volumes: [String: Double]
-    @Published private(set) var muted: Set<String>
+    @Published private(set) var settings: [String: AppSettings] = [:]
+    @Published private(set) var presets: [String: Preset] = [:]
     @Published private(set) var failed: Set<String> = []
-    /// App id to output device UID. Absent means: follow the system default.
-    @Published private(set) var routes: [String: String]
     private var lastFrontmost: String?
     /// Cached: the preflight call is too slow (about 2 ms) for every slider tick.
     private var permission = AudioPermission.status
@@ -41,12 +39,11 @@ final class Mixer: ObservableObject {
     private let defaults = UserDefaults.standard
 
     init() {
-        volumes = defaults.dictionary(forKey: "volumes") as? [String: Double] ?? [:]
-        muted = Set(defaults.stringArray(forKey: "muted") ?? [])
-        routes = defaults.dictionary(forKey: "routes") as? [String: String] ?? [:]
+        load()
         lastFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         watch(HAL.system, [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice,
-                           kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyProcessObjectList]
+                           kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice,
+                           kAudioHardwarePropertyProcessObjectList]
             .map { HAL.address($0) })
         // Aggregates can stall across sleep, so rebuild them on wake.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -65,22 +62,16 @@ final class Mixer: ObservableObject {
         refresh()
     }
 
-    /// Shortcut target: the frontmost app, if it is in the list.
+    /// Shortcut target: the microphone, or the frontmost app if it is in the list.
     func perform(_ action: HotKeys.Action) {
+        if action == .microphone { return toggleMute(.input) }
         guard let id = lastFrontmost, apps.contains(where: { $0.id == id }) else { return }
         switch action {
         case .louder: setVolume(min(2, volume(id) + 0.1), app: id)
         case .quieter: setVolume(max(0, volume(id) - 0.1), app: id)
         case .mute: toggleMute(app: id)
+        case .microphone: break
         }
-    }
-
-    func setRoute(_ uid: String?, app id: String) {
-        let isDefault = output.devices.first { $0.id == output.selected }?.uid == uid
-        routes[id] = isDefault ? nil : uid
-        failed.remove(id)
-        save()
-        reconcile()
     }
 
     // MARK: - Devices
@@ -100,12 +91,10 @@ final class Mixer: ObservableObject {
     }
 
     func toggleMute(_ direction: Direction) {
-        let id = Device.defaultID(direction)
-        let value: UInt32 = level(direction).muted ? 0 : 1
-        for element in Device.elements(id, kAudioDevicePropertyMute, direction) {
-            HAL.set(id, HAL.address(kAudioDevicePropertyMute, direction.scope, element), value)
-        }
-        if direction == .output { output.muted = value == 1 } else { input.muted = value == 1 }
+        guard level(direction).hasMute else { return }
+        let muted = !level(direction).muted
+        Device.setMute(Device.defaultID(direction), direction, muted)
+        if direction == .output { output.muted = muted } else { input.muted = muted }
     }
 
     private func level(_ direction: Direction) -> Level { direction == .output ? output : input }
@@ -144,22 +133,66 @@ final class Mixer: ObservableObject {
 
     // MARK: - Apps
 
-    func volume(_ id: String) -> Double { volumes[id] ?? 1 }
+    /// The device an app plays on: its route if that device is present, else the default.
+    private func device(for id: String) -> Device? {
+        let fallback = id == Self.systemSounds ? HAL.get(HAL.system, HAL.address(kAudioHardwarePropertyDefaultSystemOutputDevice), AudioObjectID(0)) : output.selected
+        return output.devices.first { $0.uid == settings[id]?.route }
+            ?? output.devices.first { $0.id == fallback }
+            ?? output.devices.first { $0.id == output.selected }
+    }
 
-    func setVolume(_ value: Double, app id: String) {
-        // Snap to 100 % so the app can return to its untouched route.
-        volumes[id] = abs(value - 1) < 0.03 ? nil : value
-        muted.remove(id)
+    func volume(_ id: String) -> Double {
+        device(for: id).flatMap { settings[id]?.volumes[$0.uid] } ?? 1
+    }
+
+    func isMuted(_ id: String) -> Bool { settings[id]?.muted ?? false }
+
+    private func update(_ id: String, _ change: (inout AppSettings) -> Void) {
+        var value = settings[id] ?? AppSettings()
+        change(&value)
+        settings[id] = value.isDefault ? nil : value
         failed.remove(id)
         save()
         reconcile()
     }
 
-    func toggleMute(app id: String) {
-        if muted.remove(id) == nil { muted.insert(id) }
-        failed.remove(id)
+    func setVolume(_ value: Double, app id: String) {
+        guard let uid = device(for: id)?.uid else { return }
+        update(id) {
+            // Snap to 100 % so the app can return to its untouched route.
+            $0.volumes[uid] = abs(value - 1) < 0.03 ? nil : value
+            $0.muted = false
+        }
+    }
+
+    func toggleMute(app id: String) { update(id) { $0.muted.toggle() } }
+
+    func setRoute(_ uid: String?, app id: String) {
+        let isDefault = output.devices.first { $0.id == output.selected }?.uid == uid
+        update(id) { $0.route = isDefault ? nil : uid }
+    }
+
+    func setEQ(_ eq: EQ, app id: String) { update(id) { $0.eq = eq } }
+
+    // MARK: - Presets
+
+    func savePreset(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        presets[name] = settings
         save()
-        reconcile()
+    }
+
+    func applyPreset(_ name: String) {
+        guard let preset = presets[name] else { return }
+        settings = preset
+        save()
+        retry()
+    }
+
+    func deletePreset(_ name: String) {
+        presets[name] = nil
+        save()
     }
 
     func retry() {
@@ -169,40 +202,57 @@ final class Mixer: ObservableObject {
     }
 
     func reset() {
-        volumes = [:]
-        muted = []
-        routes = [:]
+        settings = [:]
         save()
         retry()
     }
 
-    private func save() {
-        defaults.set(volumes, forKey: "volumes")
-        defaults.set(Array(muted), forKey: "muted")
-        defaults.set(routes, forKey: "routes")
+    private func load() {
+        func decode<T: Decodable>(_ key: String) -> T? {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+        }
+        presets = decode("presets") ?? [:]
+        if let saved: [String: AppSettings] = decode("settings") {
+            settings = saved
+            return
+        }
+        let uid = HAL.string(Device.defaultID(.output), kAudioDevicePropertyDeviceUID) ?? ""
+        settings = AppSettings.migrate(volumes: defaults.dictionary(forKey: "volumes") as? [String: Double] ?? [:],
+                                       muted: defaults.stringArray(forKey: "muted") ?? [],
+                                       routes: defaults.dictionary(forKey: "routes") as? [String: String] ?? [:],
+                                       defaultUID: uid)
+        save()
+        for key in ["volumes", "muted", "routes"] { defaults.removeObject(forKey: key) }
     }
 
-    /// A tap exists only while an app differs from its untouched state: 100 %, unmuted, default output.
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(settings), forKey: "settings")
+        defaults.set(try? JSONEncoder().encode(presets), forKey: "presets")
+    }
+
+    /// A tap exists only while an app differs from its untouched state:
+    /// 100 %, unmuted, default output, flat EQ.
     private func reconcile() {
         guard let standard = output.devices.first(where: { $0.id == output.selected }) else { taps = [:]; return }
         if standard.uid != defaultOutput { failed = []; defaultOutput = standard.uid }
         taps = taps.filter { id, _ in apps.contains { $0.id == id } }
         for app in apps {
-            let gain = muted.contains(app.id) ? 0 : Float(volume(app.id))
-            // An unplugged routed device falls back to the default; the saved route stays.
-            let device = output.devices.first { $0.uid == routes[app.id] } ?? standard
-            if gain == 1 && device.id == standard.id {
+            let saved = settings[app.id] ?? AppSettings()
+            let gain = saved.muted ? 0 : Float(volume(app.id))
+            let device = device(for: app.id) ?? standard
+            if app.processes.isEmpty || (gain == 1 && saved.route == nil && saved.eq == .flat) {
                 taps[app.id] = nil
             } else if permission == .denied {
                 // A tap without permission would mute the app.
                 taps[app.id] = nil
                 failed.insert(app.id)
-            } else if let tap = taps[app.id], tap.processes == app.processes, tap.key == AppTap.key(device.id, device.uid) {
+            } else if let tap = taps[app.id], tap.processes == app.processes, tap.eq == saved.eq,
+                      tap.key == AppTap.key(device.id, device.uid) {
                 tap.gain = gain
                 if app.isPlaying && !tap.verified && permission == .unknown { verify(app.id) }
             } else if !failed.contains(app.id) {
                 taps[app.id] = nil
-                taps[app.id] = AppTap(processes: app.processes, outputID: device.id, outputUID: device.uid, gain: gain)
+                taps[app.id] = AppTap(processes: app.processes, outputID: device.id, outputUID: device.uid, gain: gain, eq: saved.eq)
                 if taps[app.id] == nil { failed.insert(app.id) } else if app.isPlaying && permission == .unknown { verify(app.id) }
             }
         }
@@ -233,26 +283,41 @@ final class Mixer: ObservableObject {
 
     func hasSignal(_ id: String) -> Bool? { taps[id]?.hasSignal }
 
+    /// The daemon that plays alerts and notification sounds. It starts on demand.
+    static let systemSounds = "systemsoundserverd"
+
     private func readApps() -> [AudioApp] {
-        var found: [String: AudioApp] = [:]
+        var found: [String: AudioApp] = [
+            Self.systemSounds: AudioApp(id: Self.systemSounds, name: "System Sounds",
+                                        icon: NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil),
+                                        processes: [], isPlaying: false),
+        ]
         let own = ProcessInfo.processInfo.processIdentifier
         for object in HAL.ids(HAL.system, HAL.address(kAudioHardwarePropertyProcessObjectList)) {
-            guard let pid = HAL.get(object, HAL.address(kAudioProcessPropertyPID), pid_t(0)), pid != own,
-                  let app = Self.owner(of: pid), let id = app.bundleIdentifier,
-                  id != Bundle.main.bundleIdentifier else { continue }
-            watch(object, [HAL.address(kAudioProcessPropertyIsRunningOutput)])
-            let playing = HAL.get(object, HAL.address(kAudioProcessPropertyIsRunningOutput), UInt32(0)) == 1
-            if found[id] == nil {
-                found[id] = AudioApp(id: id, name: app.localizedName ?? id, icon: app.icon, processes: [], isPlaying: false)
+            guard let pid = HAL.get(object, HAL.address(kAudioProcessPropertyPID), pid_t(0)), pid != own else { continue }
+            let id: String
+            if HAL.string(object, kAudioProcessPropertyBundleID) == Self.systemSounds {
+                id = Self.systemSounds
+            } else if let app = Self.owner(of: pid), let bundle = app.bundleIdentifier, bundle != Bundle.main.bundleIdentifier {
+                id = bundle
+                if found[id] == nil {
+                    found[id] = AudioApp(id: id, name: app.localizedName ?? id, icon: app.icon, processes: [], isPlaying: false)
+                }
+            } else {
+                continue
             }
+            watch(object, [HAL.address(kAudioProcessPropertyIsRunningOutput)])
             found[id]?.processes.append(object)
-            if playing { found[id]?.isPlaying = true }
+            if HAL.get(object, HAL.address(kAudioProcessPropertyIsRunningOutput), UInt32(0)) == 1 { found[id]?.isPlaying = true }
         }
-        // Show apps that play now, or that carry a saved setting.
+        // Show apps that play now or carry a saved setting; system sounds always, last.
         return found.values
-            .filter { $0.isPlaying || volumes[$0.id] != nil || muted.contains($0.id) || routes[$0.id] != nil }
+            .filter { $0.id == Self.systemSounds || $0.isPlaying || settings[$0.id] != nil }
             .map { var app = $0; app.processes.sort(); return app }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .sorted {
+                if ($0.id == Self.systemSounds) != ($1.id == Self.systemSounds) { return $1.id == Self.systemSounds }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
     }
 
     /// Maps a helper process (browser renderers and the like) to its parent app.

@@ -6,8 +6,11 @@ struct MonofaderApp: App {
     @StateObject private var mixer = Mixer()
 
     var body: some Scene {
-        MenuBarExtra("monofader", systemImage: "slider.vertical.3") {
+        MenuBarExtra {
             MixerView(mixer: mixer)
+        } label: {
+            Image(systemName: mixer.input.muted ? "mic.slash.fill" : "slider.vertical.3")
+                .accessibilityLabel(mixer.input.muted ? "monofader, microphone muted" : "monofader")
         }
         .menuBarExtraStyle(.window)
     }
@@ -15,6 +18,7 @@ struct MonofaderApp: App {
 
 struct MixerView: View {
     @ObservedObject var mixer: Mixer
+    @State private var presetName: String?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -22,11 +26,7 @@ struct MixerView: View {
             deviceSection("Output", mixer.output, .output, "speaker.wave.2.fill", "speaker.slash.fill")
             deviceSection("Input", mixer.input, .input, "mic.fill", "mic.slash.fill")
             Divider()
-            if mixer.apps.isEmpty {
-                Text("No app is playing audio").foregroundStyle(.secondary).frame(maxWidth: .infinity)
-            } else {
-                VStack(spacing: 10) { ForEach(mixer.apps) { appRow($0) } }
-            }
+            VStack(spacing: 10) { ForEach(mixer.apps) { appRow($0) } }
             if !mixer.failed.isEmpty {
                 HStack {
                     Text("Cannot control \(mixer.apps.filter { mixer.failed.contains($0.id) }.map(\.name).joined(separator: ", ")). Allow audio recording in System Settings.")
@@ -36,6 +36,7 @@ struct MixerView: View {
                 }
             }
             Divider()
+            presetBar
             footer
         }
         .padding(16)
@@ -63,7 +64,7 @@ struct MixerView: View {
     }
 
     private func appRow(_ app: AudioApp) -> some View {
-        let isMuted = mixer.muted.contains(app.id)
+        let isMuted = mixer.isMuted(app.id)
         return HStack(spacing: 8) {
             Button { mixer.toggleMute(app: app.id) } label: {
                 Image(nsImage: app.icon ?? NSImage())
@@ -86,20 +87,26 @@ struct MixerView: View {
     }
 
     private func routeMenu(_ app: AudioApp) -> some View {
-        let route = mixer.routes[app.id]
+        let route = mixer.settings[app.id]?.route
+        let eq = mixer.settings[app.id]?.eq ?? .flat
+        let changed = route != nil || eq != .flat
         return Menu {
             Picker("Output for \(app.name)", selection: Binding(get: { route }, set: { mixer.setRoute($0, app: app.id) })) {
                 Text("System default").tag(String?.none)
                 ForEach(mixer.output.devices) { Text($0.name).tag(String?.some($0.uid)) }
             }
             .pickerStyle(.inline)
+            Picker("EQ", selection: Binding(get: { eq }, set: { mixer.setEQ($0, app: app.id) })) {
+                ForEach(EQ.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
         } label: {
-            Image(systemName: route == nil ? "hifispeaker" : "hifispeaker.fill")
-                .foregroundStyle(route == nil ? Color.secondary : Color.accentColor)
+            Image(systemName: changed ? "hifispeaker.fill" : "hifispeaker")
+                .foregroundStyle(changed ? Color.accentColor : Color.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
-        .help("Output device for \(app.name)")
-        .accessibilityLabel("Output device for \(app.name)")
+        .help("Output and EQ for \(app.name)")
+        .accessibilityLabel("Output and EQ for \(app.name)")
     }
 
     private func muteButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -111,6 +118,30 @@ struct MixerView: View {
         Text("\(Int((value * 100).rounded()))%")
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             .frame(width: 36, alignment: .trailing)
+    }
+
+    @ViewBuilder private var presetBar: some View {
+        if let name = presetName {
+            HStack {
+                TextField("Preset name", text: Binding(get: { name }, set: { presetName = $0 }))
+                    .onSubmit { mixer.savePreset(name); presetName = nil }
+                Button("Save") { mixer.savePreset(name); presetName = nil }
+                Button("Cancel") { presetName = nil }
+            }
+            .controlSize(.small)
+        } else {
+            let names = mixer.presets.keys.sorted()
+            Menu("Presets") {
+                ForEach(names, id: \.self) { name in Button(name) { mixer.applyPreset(name) } }
+                if !names.isEmpty { Divider() }
+                Button("Save Current…") { presetName = "" }
+                if !names.isEmpty {
+                    Menu("Delete") { ForEach(names, id: \.self) { name in Button(name) { mixer.deletePreset(name) } } }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+        }
     }
 
     private var footer: some View {

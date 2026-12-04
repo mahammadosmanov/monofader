@@ -10,8 +10,24 @@ struct RenderState {
     var release: Float
     var callbacks: Float = 0
     var peak: Float = 0
+    /// EQ filters, fixed for the life of a tap. Release with deallocate().
+    let sections: UnsafeMutablePointer<Section>?
+    let sectionCount: Int
+    let boosts: Bool
 
-    init(gain: Float, sampleRate: Double) {
+    func deallocate() { sections?.deallocate() }
+
+    init(gain: Float, sampleRate: Double, eq: EQ = .flat) {
+        let filters = eq.bands.map { $0.section(sampleRate: max(sampleRate, 8000)) }
+        sectionCount = filters.count
+        boosts = eq.boosts
+        if filters.isEmpty {
+            sections = nil
+        } else {
+            let memory = UnsafeMutablePointer<Section>.allocate(capacity: filters.count)
+            memory.initialize(from: filters, count: filters.count)
+            sections = memory
+        }
         target = gain
         current = gain
         release = Float(exp(-1 / (0.16 * max(sampleRate, 8000))))
@@ -49,13 +65,19 @@ func render(_ input: UnsafePointer<AudioBufferList>, _ output: UnsafeMutablePoin
     let step = (end - start) / Float(frames) // ramp across the buffer to avoid clicks
     let release = state.pointee.release
     var envelope = state.pointee.envelope
+    let sections = state.pointee.sections, sectionCount = state.pointee.sectionCount, boosts = state.pointee.boosts
     for frame in 0..<frames {
         let gain = start + step * Float(frame + 1)
-        var left = source[frame * inChannels] * gain
-        var right = inChannels > 1 ? source[frame * inChannels + 1] * gain : left
+        var left = source[frame * inChannels]
+        var right = inChannels > 1 ? source[frame * inChannels + 1] : left
+        if let sections {
+            for i in 0..<sectionCount { sections[i].process(&left, &right) }
+        }
+        left *= gain
+        right *= gain
         // One factor for both channels keeps the stereo image: instant attack, slow release.
         envelope = max(abs(left), abs(right), envelope * release)
-        if gain > 1, envelope > limiterCeiling {
+        if gain > 1 || boosts, envelope > limiterCeiling {
             let limit = limiterCeiling / envelope
             left *= limit
             right *= limit

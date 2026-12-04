@@ -8,8 +8,12 @@ A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, 
 
 - Select the output and input device, set volume and mute. A new output also becomes the sound effects device.
 - Set volume (0–200%) and mute for each app that plays audio. A limiter handles boost above 100%.
-- Send each app to its own output device.
-- Shortcuts for the app in front: Control+Option+Command with Up (louder), Down (quieter) or M (mute).
+- Send each app to its own output device. Volume is remembered per device.
+- Per-app EQ: more bass, less bass, more treble, voice.
+- Presets: save all app settings and apply them with one click.
+- A separate row for system alert and notification sounds.
+- Shortcuts for the app in front: Control+Option+Command with Up (louder), Down (quieter) or M (mute). Control+Option+Command+I mutes the
+  microphone, and the menu bar icon shows it.
 - Remembers app settings. Optional open at login.
 - Event driven: no polling. An app at 100% on the default output is not touched at all.
 
@@ -49,7 +53,7 @@ the permission again after each rebuild.
 - Until the permission is confirmed, an app that plays pure silence can trigger that warning.
 - Devices without a hardware volume control (some HDMI monitors) show no device slider.
   App sliders are separate from the device slider.
-- System sounds from background services are not listed.
+- Other background services are not listed. A system sound that starts the sound daemon can play at full level once.
 
 ## Credits
 

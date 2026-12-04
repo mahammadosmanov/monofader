@@ -1,17 +1,19 @@
 import Carbon.HIToolbox
 
 /// Global shortcuts through Carbon: no Accessibility permission needed.
-/// Control + Option + Command + Up / Down / M act on the frontmost app.
+/// Control + Option + Command + Up / Down / M act on the frontmost app,
+/// I toggles the microphone.
 @MainActor
 enum HotKeys {
     enum Action: UInt32, CaseIterable {
-        case louder = 1, quieter, mute
+        case louder = 1, quieter, mute, microphone
 
         var keyCode: Int {
             switch self {
             case .louder: kVK_UpArrow
             case .quieter: kVK_DownArrow
             case .mute: kVK_ANSI_M
+            case .microphone: kVK_ANSI_I
             }
         }
     }

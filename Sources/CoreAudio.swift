@@ -74,6 +74,12 @@ struct Device: Identifiable, Equatable {
         }
     }
 
+    static func setMute(_ id: AudioObjectID, _ direction: Direction, _ muted: Bool) {
+        for element in elements(id, kAudioDevicePropertyMute, direction) {
+            HAL.set(id, HAL.address(kAudioDevicePropertyMute, direction.scope, element), UInt32(muted ? 1 : 0))
+        }
+    }
+
     static func defaultID(_ direction: Direction) -> AudioObjectID {
         HAL.get(HAL.system, HAL.address(direction.defaultSelector), AudioObjectID(0)) ?? 0
     }
