@@ -306,7 +306,9 @@ final class Mixer: ObservableObject {
             } else {
                 continue
             }
-            watch(object, [HAL.address(kAudioProcessPropertyIsRunningOutput)])
+            // macOS posts changes for IsRunning only; IsRunningOutput is read but never notified.
+            watch(object, [HAL.address(kAudioProcessPropertyIsRunning), HAL.address(kAudioProcessPropertyIsRunningOutput),
+                           HAL.address(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)])
             found[id]?.processes.append(object)
             if HAL.get(object, HAL.address(kAudioProcessPropertyIsRunningOutput), UInt32(0)) == 1 { found[id]?.isPlaying = true }
         }
