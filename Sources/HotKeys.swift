@@ -18,7 +18,7 @@ enum HotKeys {
 
     private static var handler: ((Action) -> Void)?
 
-    /// Returns the actions that could not be registered (taken by another app).
+    /// Returns the actions that could not be registered (registration failed).
     @discardableResult
     static func register(_ handle: @escaping (Action) -> Void) -> [Action] {
         guard handler == nil else { return [] }

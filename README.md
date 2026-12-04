@@ -45,7 +45,8 @@ the permission again after each rebuild.
 ## Limits
 
 - App audio is mixed to stereo while monofader controls it.
-- If macOS cannot report the audio permission, an app that plays pure silence can trigger the permission warning.
+- On first use macOS asks for permission. monofader waits about 30 s for audio before it shows a warning; after you allow it, press Retry.
+- Until the permission is confirmed, an app that plays pure silence can trigger that warning.
 - Devices without a hardware volume control (some HDMI monitors) show no device slider.
   App sliders are separate from the device slider.
 - System sounds from background services are not listed.

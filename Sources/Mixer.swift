@@ -208,17 +208,26 @@ final class Mixer: ObservableObject {
         }
     }
 
-    /// Only while the permission is unknown. One check, not a poll: drop a tap that
-    /// stays silent so the app is not left muted.
-    private func verify(_ id: String) {
+    /// Only while the permission is unknown. A few delayed checks, not a poll: wait about
+    /// 30 s for an open permission prompt, then drop a silent tap so the app is not left muted.
+    private func verify(_ id: String, attempt: Int = 0) {
         guard let tap = taps[id] else { return }
         tap.verified = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak tap] in
             guard let self, let tap, self.taps[id] === tap,
-                  !self.taps.values.contains(where: \.hasSignal), AudioPermission.status != .authorized,
+                  !self.taps.values.contains(where: \.hasSignal),
                   self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
-            self.taps[id] = nil
-            self.failed.insert(id)
+            self.permission = AudioPermission.status
+            switch self.permission {
+            case .authorized: // granted after this tap was built: rebuild once
+                self.taps[id] = nil
+                self.reconcile()
+            case .unknown where attempt < 14:
+                self.verify(id, attempt: attempt + 1)
+            default:
+                self.taps[id] = nil
+                self.failed.insert(id)
+            }
         }
     }
 
