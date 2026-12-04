@@ -1,0 +1,16 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make app IDENTITY=- ARCHS="--arch arm64 --arch x86_64"
+      - run: ditto -c -k --keepParent build/monofader.app "monofader-$GITHUB_REF_NAME.zip"
+      - run: gh release create "$GITHUB_REF_NAME" "monofader-$GITHUB_REF_NAME.zip" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

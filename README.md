@@ -13,7 +13,17 @@ A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, 
 
 macOS 14.2 or later (Core Audio process taps). Xcode or the Swift toolchain to build.
 
-## Install
+## Download
+
+Get the zip from [Releases](https://github.com/mahammadosmanov/monofader/releases/latest), unzip it, and move
+`monofader.app` to `/Applications`. The app is not notarized, so macOS blocks the first launch.
+Allow it in System Settings > Privacy & Security, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/monofader.app
+```
+
+## Build from source
 
 ```sh
 git clone https://github.com/mahammadosmanov/monofader
