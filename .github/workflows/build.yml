@@ -5,4 +5,5 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - run: swift test
       - run: make app IDENTITY=-

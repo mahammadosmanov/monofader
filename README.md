@@ -4,12 +4,14 @@
 
 A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, no dependencies.
 
-<img src="docs/screenshot.png" width="340" alt="monofader menu bar panel with device and app volume sliders">
+<img src="docs/screenshot.png" width="364" alt="monofader menu bar panel with device and app volume sliders">
 
 - Select the output and input device, set volume and mute. A new output also becomes the sound effects device.
-- Set volume (0–200%) and mute for each app that plays audio.
+- Set volume (0–200%) and mute for each app that plays audio. A limiter handles boost above 100%.
+- Send each app to its own output device.
+- Shortcuts for the app in front: Control+Option+Command with Up (louder), Down (quieter) or M (mute).
 - Remembers app settings. Optional open at login.
-- Event driven: no polling. An app at 100% is not touched at all.
+- Event driven: no polling. An app at 100% on the default output is not touched at all.
 
 ## Requirements
 
@@ -43,7 +45,7 @@ the permission again after each rebuild.
 ## Limits
 
 - App audio is mixed to stereo while monofader controls it.
-- Boost above 100% clips loud material.
+- If macOS cannot report the audio permission, an app that plays pure silence can trigger the permission warning.
 - Devices without a hardware volume control (some HDMI monitors) show no device slider.
   App sliders are separate from the device slider.
 - System sounds from background services are not listed.

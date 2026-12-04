@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import os
 
 struct AudioApp: Identifiable, Equatable {
     let id: String
@@ -27,11 +28,12 @@ final class Mixer: ObservableObject {
     @Published private(set) var volumes: [String: Double]
     @Published private(set) var muted: Set<String>
     @Published private(set) var failed: Set<String> = []
+    /// App id to output device UID. Absent means: follow the system default.
+    @Published private(set) var routes: [String: String]
+    private var lastFrontmost: String?
 
     private var taps: [String: AppTap] = [:]
-    private var tapOutput = ""
-    /// Set once any tap delivers audio. From then on silence means silence, not a missing permission.
-    private var permitted = false
+    private var defaultOutput = ""
     private var watched: [AudioObjectID: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)]] = [:]
     private var pending = false
     private let defaults = UserDefaults.standard
@@ -39,6 +41,8 @@ final class Mixer: ObservableObject {
     init() {
         volumes = defaults.dictionary(forKey: "volumes") as? [String: Double] ?? [:]
         muted = Set(defaults.stringArray(forKey: "muted") ?? [])
+        routes = defaults.dictionary(forKey: "routes") as? [String: String] ?? [:]
+        lastFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         watch(HAL.system, [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice,
                            kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyProcessObjectList]
             .map { HAL.address($0) })
@@ -46,7 +50,35 @@ final class Mixer: ObservableObject {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.retry() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                if let id, id != Bundle.main.bundleIdentifier { self?.lastFrontmost = id }
+            }
+        }
+        let log = Logger(subsystem: "io.github.mahammadosmanov.monofader", category: "launch")
+        log.notice("audio permission: \(String(describing: AudioPermission.status), privacy: .public)")
+        let taken = HotKeys.register { [weak self] in self?.perform($0) }
+        log.notice("hotkeys not registered: \(taken.count)")
         refresh()
+    }
+
+    /// Shortcut target: the frontmost app, if it is in the list.
+    func perform(_ action: HotKeys.Action) {
+        guard let id = lastFrontmost, apps.contains(where: { $0.id == id }) else { return }
+        switch action {
+        case .louder: setVolume(min(2, volume(id) + 0.1), app: id)
+        case .quieter: setVolume(max(0, volume(id) - 0.1), app: id)
+        case .mute: toggleMute(app: id)
+        }
+    }
+
+    func setRoute(_ uid: String?, app id: String) {
+        let isDefault = output.devices.first { $0.id == output.selected }?.uid == uid
+        routes[id] = isDefault ? nil : uid
+        failed.remove(id)
+        save()
+        reconcile()
     }
 
     // MARK: - Devices
@@ -137,6 +169,7 @@ final class Mixer: ObservableObject {
     func reset() {
         volumes = [:]
         muted = []
+        routes = [:]
         save()
         retry()
     }
@@ -144,40 +177,45 @@ final class Mixer: ObservableObject {
     private func save() {
         defaults.set(volumes, forKey: "volumes")
         defaults.set(Array(muted), forKey: "muted")
+        defaults.set(routes, forKey: "routes")
     }
 
-    /// A tap exists only while an app differs from 100 % and unmuted.
+    /// A tap exists only while an app differs from its untouched state: 100 %, unmuted, default output.
     private func reconcile() {
-        let outputID = output.selected
-        guard let outputUID = HAL.string(outputID, kAudioDevicePropertyDeviceUID) else { taps = [:]; return }
-        let rate = HAL.get(outputID, HAL.address(kAudioDevicePropertyNominalSampleRate), Double(0)) ?? 0
-        let key = "\(outputUID) \(rate)"
-        if key != tapOutput { taps = [:]; failed = []; tapOutput = key }
+        guard let standard = output.devices.first(where: { $0.id == output.selected }) else { taps = [:]; return }
+        if standard.uid != defaultOutput { failed = []; defaultOutput = standard.uid }
+        let permission = AudioPermission.status
         taps = taps.filter { id, _ in apps.contains { $0.id == id } }
         for app in apps {
             let gain = muted.contains(app.id) ? 0 : Float(volume(app.id))
-            if gain == 1 {
+            // An unplugged routed device falls back to the default; the saved route stays.
+            let device = output.devices.first { $0.uid == routes[app.id] } ?? standard
+            if gain == 1 && device.id == standard.id {
                 taps[app.id] = nil
-            } else if let tap = taps[app.id], tap.processes == app.processes {
+            } else if permission == .denied {
+                // A tap without permission would mute the app.
+                taps[app.id] = nil
+                failed.insert(app.id)
+            } else if let tap = taps[app.id], tap.processes == app.processes, tap.key == AppTap.key(device.id, device.uid) {
                 tap.gain = gain
-                if app.isPlaying && !tap.verified { verify(app.id) }
+                if app.isPlaying && !tap.verified && permission == .unknown { verify(app.id) }
             } else if !failed.contains(app.id) {
                 taps[app.id] = nil
-                taps[app.id] = AppTap(processes: app.processes, outputID: outputID, outputUID: outputUID, gain: gain)
-                if taps[app.id] == nil { failed.insert(app.id) } else if app.isPlaying { verify(app.id) }
+                taps[app.id] = AppTap(processes: app.processes, outputID: device.id, outputUID: device.uid, gain: gain)
+                if taps[app.id] == nil { failed.insert(app.id) } else if app.isPlaying && permission == .unknown { verify(app.id) }
             }
         }
     }
 
-    /// One check, not a poll: drop a tap that stays silent so the app is not left muted.
+    /// Only while the permission is unknown. One check, not a poll: drop a tap that
+    /// stays silent so the app is not left muted.
     private func verify(_ id: String) {
         guard let tap = taps[id] else { return }
         tap.verified = true
-        permitted = permitted || taps.values.contains { $0.hasSignal }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak tap] in
-            guard let self, let tap, self.taps[id] === tap else { return }
-            if tap.hasSignal { self.permitted = true }
-            guard !self.permitted, self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
+            guard let self, let tap, self.taps[id] === tap,
+                  !self.taps.values.contains(where: \.hasSignal), AudioPermission.status != .authorized,
+                  self.apps.first(where: { $0.id == id })?.isPlaying == true else { return }
             self.taps[id] = nil
             self.failed.insert(id)
         }
@@ -202,7 +240,7 @@ final class Mixer: ObservableObject {
         }
         // Show apps that play now, or that carry a saved setting.
         return found.values
-            .filter { $0.isPlaying || volumes[$0.id] != nil || muted.contains($0.id) }
+            .filter { $0.isPlaying || volumes[$0.id] != nil || muted.contains($0.id) || routes[$0.id] != nil }
             .map { var app = $0; app.processes.sort(); return app }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -257,6 +295,7 @@ final class Mixer: ObservableObject {
         watched = watched.filter { alive.contains($0.key) }
 
         let out = readLevel(.output), inp = readLevel(.input), list = readApps()
+        for device in out.devices { watch(device.id, [HAL.address(kAudioDevicePropertyNominalSampleRate)]) }
         if out != output { output = out }
         if inp != input { input = inp }
         if list != apps { apps = list }

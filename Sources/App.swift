@@ -39,7 +39,7 @@ struct MixerView: View {
             footer
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 364)
     }
 
     private func deviceSection(_ title: String, _ level: Level, _ direction: Direction, _ icon: String, _ mutedIcon: String) -> some View {
@@ -81,7 +81,25 @@ struct MixerView: View {
                 .accessibilityLabel("\(app.name) volume")
                 .opacity(isMuted ? 0.4 : 1)
             percent(mixer.volume(app.id))
+            routeMenu(app)
         }
+    }
+
+    private func routeMenu(_ app: AudioApp) -> some View {
+        let route = mixer.routes[app.id]
+        return Menu {
+            Picker("Output for \(app.name)", selection: Binding(get: { route }, set: { mixer.setRoute($0, app: app.id) })) {
+                Text("System default").tag(String?.none)
+                ForEach(mixer.output.devices) { Text($0.name).tag(String?.some($0.uid)) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: route == nil ? "hifispeaker" : "hifispeaker.fill")
+                .foregroundStyle(route == nil ? Color.secondary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
+        .help("Output device for \(app.name)")
+        .accessibilityLabel("Output device for \(app.name)")
     }
 
     private func muteButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
