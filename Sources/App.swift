@@ -4,10 +4,11 @@ import SwiftUI
 @main
 struct MonofaderApp: App {
     @StateObject private var mixer = Mixer()
+    @StateObject private var updates = Updates()
 
     var body: some Scene {
         MenuBarExtra {
-            MixerView(mixer: mixer)
+            MixerView(mixer: mixer, updates: updates)
         } label: {
             Image(systemName: mixer.input.muted ? "mic.slash.fill" : "slider.vertical.3")
                 .accessibilityLabel(mixer.input.muted ? "monofader, microphone muted" : "monofader")
@@ -18,6 +19,7 @@ struct MonofaderApp: App {
 
 struct MixerView: View {
     @ObservedObject var mixer: Mixer
+    @ObservedObject var updates: Updates
     @State private var presetName: String?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -36,6 +38,9 @@ struct MixerView: View {
                 }
             }
             Divider()
+            if let version = updates.available {
+                Button("Get monofader \(version)…") { updates.open() }.controlSize(.small)
+            }
             presetBar
             footer
         }
@@ -153,7 +158,11 @@ struct MixerView: View {
             .toggleStyle(.checkbox)
             Spacer()
             Menu {
-                Text("monofader \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                Text("monofader \(Updates.current)")
+                if let status = updates.status { Text(status) }
+                Button("Check for Updates") { Task { await updates.check() } }
+                Toggle("Check Automatically", isOn: $updates.automatic)
+                Divider()
                 // A submenu, so one stray click cannot erase saved settings.
                 Menu("Reset All App Settings") { Button("Reset Now", role: .destructive) { mixer.reset() } }
             } label: {

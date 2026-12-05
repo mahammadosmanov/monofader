@@ -15,7 +15,9 @@ A minimal menu bar sound mixer for macOS. No audio driver, no kernel extension, 
 - Shortcuts for the app in front: Control+Option+Command with Up (louder), Down (quieter) or M (mute). Control+Option+Command+I mutes the
   microphone, and the menu bar icon shows it.
 - Remembers app settings. Optional open at login.
-- Event driven: no polling. An app at 100% on the default output is not touched at all.
+- Tells you when a new version is out. At launch and once a day it asks the GitHub API for the latest release.
+  You download it yourself. Turn this off with "Check Automatically" in the ⋯ menu.
+- Audio state is event driven: no polling. An app at 100% on the default output is not touched at all.
 
 ## Requirements
 
@@ -30,6 +32,9 @@ Allow it in System Settings > Privacy & Security, or run:
 ```sh
 xattr -dr com.apple.quarantine /Applications/monofader.app
 ```
+
+Versions before 0.4.0 do not check for updates: download 0.4.0 once by hand. After an update, macOS can block
+the first launch and ask for the audio permission again.
 
 ## Build from source
 

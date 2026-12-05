@@ -61,6 +61,13 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(result["b"], AppSettings(volumes: ["speaker": 0.3], route: "speaker"))
     }
 
+    func testOnlyANewerReleaseIsAnUpdate() {
+        XCTAssertEqual(Updates.newer("v0.10.0", than: "0.9.0"), "0.10.0")
+        XCTAssertNil(Updates.newer("v0.4.0", than: "0.4.0"))
+        XCTAssertNil(Updates.newer("v0.3.2", than: "0.4.0"))
+        XCTAssertNil(Updates.newer("nightly", than: "0.4.0"))
+    }
+
     func testTinyFilterStateIsFlushed() {
         var section = EQ.moreBass.bands[0].section(sampleRate: 48000)
         (section.l1, section.l2, section.r1, section.r2) = (1e-20, -1e-30, 0.5, 1e-16)
